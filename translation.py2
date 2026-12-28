@@ -1,0 +1,258 @@
+
+import tkinter as tk
+from tkinter import ttk, messagebox
+import requests
+import os
+import threading
+
+API_KEY = os.getenv("AZURE_TRANSLATOR_KEY")
+REGION = os.getenv("AZURE_TRANSLATOR_REGION")
+API_URL = "https://api.cognitive.microsofttranslator.com"
+
+LANGUAGES = {
+    "English": "en",
+    "Urdu": "ur",
+    "Arabic": "ar",
+    "Hindi": "hi",
+    "French": "fr",
+    "German": "de",
+    "Spanish": "es",
+    "Chinese": "zh-Hans",
+    "Turkish": "tr",
+    "Russian": "ru",
+    "Japanese": "ja"
+}
+
+class TranslationApp:
+
+    def __init__(self, root):
+        self.root = root
+        self.root.title("AI Language Translator")
+        self.root.geometry("850x650")
+        self.root.configure(bg="#f1f4fa")
+        self.root.minsize(650, 550)
+
+        self.create_interface()
+
+    def create_interface(self):
+
+        tk.Label(
+            self.root,
+            text="LINGUA TRANSLATOR",
+            font=("Arial", 25, "bold"),
+            bg="#f1f4fa",
+            fg="#203864"
+        ).pack(pady=20)
+
+        tk.Label(
+            self.root,
+            text="Break Language Barriers",
+            font=("Arial", 12),
+            bg="#f1f4fa",
+            fg="#667085"
+        ).pack()
+
+        frame = tk.Frame(self.root, bg="white", padx=25, pady=25)
+        frame.pack(fill="both", expand=True, padx=35, pady=25)
+
+        language_frame = tk.Frame(frame, bg="white")
+        language_frame.pack(fill="x", pady=10)
+
+        self.source = ttk.Combobox(
+            language_frame,
+            values=["Auto Detect"] + list(LANGUAGES.keys()),
+            state="readonly",
+            font=("Arial", 11)
+        )
+        self.source.set("Auto Detect")
+        self.source.pack(side="left", expand=True, fill="x", padx=5)
+
+        self.target = ttk.Combobox(
+            language_frame,
+            values=list(LANGUAGES.keys()),
+            state="readonly",
+            font=("Arial", 11)
+        )
+        self.target.set("Urdu")
+        self.target.pack(side="right", expand=True, fill="x", padx=5)
+
+        tk.Label(
+            frame, text="Enter Your Text",
+            bg="white", font=("Arial", 12, "bold")
+        ).pack(anchor="w", pady=(15, 5))
+
+        self.input_text = tk.Text(
+            frame, height=7, font=("Arial", 12),
+            wrap="word", relief="solid", bd=1
+        )
+        self.input_text.pack(fill="x")
+
+        self.translate_btn = tk.Button(
+            frame,
+            text="TRANSLATE NOW",
+            command=self.start_translation,
+            bg="#4263eb",
+            fg="white",
+            font=("Arial", 12, "bold"),
+            padx=15,
+            pady=12,
+            relief="flat",
+            cursor="hand2"
+        )
+        self.translate_btn.pack(fill="x", pady=18)
+
+        tk.Label(
+            frame, text="Translated Result",
+            bg="white", font=("Arial", 12, "bold")
+        ).pack(anchor="w", pady=5)
+
+        self.output_text = tk.Text(
+            frame, height=7, font=("Arial", 12),
+            wrap="word", relief="solid", bd=1
+        )
+        self.output_text.pack(fill="x")
+
+        self.copy_btn = tk.Button(
+            frame,
+            text="COPY TRANSLATION",
+            command=self.copy_translation,
+            state="disabled",
+            bg="#e8edff",
+            fg="#304fc4",
+            font=("Arial", 10, "bold"),
+            padx=10,
+            pady=9
+        )
+        self.copy_btn.pack(anchor="e", pady=12)
+
+        self.status = tk.Label(
+            frame, text="Ready to translate",
+            bg="white", fg="#667085",
+            font=("Arial", 10)
+        )
+        self.status.pack(anchor="w")
+
+    def start_translation(self):
+
+        text = self.input_text.get("1.0", "end").strip()
+
+        if not text:
+            messagebox.showwarning(
+                "Input Required",
+                "Please enter text to translate."
+            )
+            return
+
+        if len(text) > 5000:
+            messagebox.showwarning(
+                "Text Too Long",
+                "Maximum 5000 characters allowed."
+            )
+            return
+
+        if not API_KEY or not REGION:
+            messagebox.showerror(
+                "API Configuration",
+                "Azure Translator API key and region are missing."
+            )
+            return
+
+        source_name = self.source.get()
+        target_name = self.target.get()
+
+        if source_name == target_name:
+            messagebox.showwarning(
+                "Language Selection",
+                "Choose different languages."
+            )
+            return
+
+        self.translate_btn.config(state="disabled", text="TRANSLATING...")
+        self.status.config(text="Connecting to translation service...")
+        self.copy_btn.config(state="disabled")
+
+        threading.Thread(
+            target=self.perform_translation,
+            args=(text, source_name, target_name),
+            daemon=True
+        ).start()
+
+    def perform_translation(self, text, source_name, target_name):
+
+        params = {
+            "api-version": "3.0",
+            "to": LANGUAGES[target_name]
+        }
+
+        if source_name != "Auto Detect":
+            params["from"] = LANGUAGES[source_name]
+
+        headers = {
+            "Ocp-Apim-Subscription-Key": API_KEY,
+            "Ocp-Apim-Subscription-Region": REGION,
+            "Content-Type": "application/json"
+        }
+
+        try:
+            response = requests.post(
+                API_URL + "/translate",
+                params=params,
+                headers=headers,
+                json=[{"text": text}],
+                timeout=20
+            )
+
+            response.raise_for_status()
+            data = response.json()[0]
+            translated = data["translations"][0]["text"]
+
+            self.root.after(
+                0, self.show_result, translated
+            )
+
+        except requests.Timeout:
+            self.root.after(
+                0, self.show_error, "Translation request timed out."
+            )
+
+        except requests.RequestException:
+            self.root.after(
+                0, self.show_error,
+                "Translation service unavailable. Check API settings."
+            )
+
+        except (KeyError, IndexError, ValueError):
+            self.root.after(
+                0, self.show_error, "Unexpected API response."
+            )
+
+    def show_result(self, translated):
+
+        self.output_text.delete("1.0", "end")
+        self.output_text.insert("1.0", translated)
+
+        self.status.config(text="Translation completed successfully!")
+        self.copy_btn.config(state="normal")
+        self.translate_btn.config(state="normal", text="TRANSLATE NOW")
+
+    def show_error(self, error):
+
+        self.status.config(text=error)
+        self.translate_btn.config(state="normal", text="TRANSLATE NOW")
+        messagebox.showerror("Translation Error", error)
+
+    def copy_translation(self):
+
+        translated = self.output_text.get("1.0", "end").strip()
+
+        if translated:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(translated)
+            self.status.config(text="Translation copied!")
+
+if __name__ == "__main__":
+
+    root = tk.Tk()
+    app = TranslationApp(root)
+    root.mainloop()
+    
